@@ -1,0 +1,10 @@
+# Use after configuring TORCH_INDEX_URL for your NVIDIA driver/CUDA version.
+services:
+  worker:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

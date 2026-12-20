@@ -1,4 +1,6 @@
-fastapi==0.115.6
-uvicorn==0.34.0
-filelock==3.16.1
-pydantic==2.10.4
+fastapi==0.168.3
+uvicorn==0.58.0
+filelock==4.7.0
+pydantic==2.14.4
+starlette==1.11.2
+psutil==7.2.2

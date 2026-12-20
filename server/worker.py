@@ -9,6 +9,7 @@ import time
 
 from filelock import FileLock
 from server import store
+from server.processes import terminate_tree
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
 stopping = False
@@ -30,20 +31,7 @@ def fail_job(identity, status, message):
 
 
 def terminate(child):
-    if child.poll() is not None:
-        return
-    if os.name != 'nt':
-        os.killpg(child.pid, signal.SIGTERM)
-    else:
-        child.terminate()
-    try:
-        child.wait(timeout=10)
-    except subprocess.TimeoutExpired:
-        if os.name != 'nt':
-            os.killpg(child.pid, signal.SIGKILL)
-        else:
-            child.kill()
-        child.wait()
+    terminate_tree(child)
 
 
 def main():
@@ -90,9 +78,10 @@ def main():
                 finally:
                     terminate(child)
             with store.db() as c:
-                state = c.execute('SELECT status FROM jobs WHERE id=?', (identity,)).fetchone()[0]
-            if state == 'running':
-                fail_job(identity, 'failed', 'Job process exited unexpectedly. Check the server job log.')
+                final = c.execute('SELECT status,cancel FROM jobs WHERE id=?', (identity,)).fetchone()
+            if final['status'] == 'running':
+                fail_job(identity, 'cancelled' if final['cancel'] else 'failed',
+                         'Cancelled by operator.' if final['cancel'] else 'Job process exited unexpectedly. Check the server job log.')
         with store.db() as c:
             c.execute('DELETE FROM worker WHERE id=1')
 

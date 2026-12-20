@@ -27,6 +27,8 @@ def db():
 
 def init():
     with db() as c:
+        if c.execute('PRAGMA user_version').fetchone()[0] > 1:
+            raise RuntimeError('Database schema is newer than this application. Restore the matching application version.')
         c.execute('PRAGMA journal_mode=WAL')
         c.executescript('''
         CREATE TABLE IF NOT EXISTS projects (

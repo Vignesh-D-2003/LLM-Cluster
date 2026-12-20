@@ -23,8 +23,11 @@ def extract_text(name: str, data: bytes) -> str:
     if suffix in {'.png', '.jpg', '.jpeg', '.webp', '.tiff'}:
         from PIL import Image
         import pytesseract
-        with Image.open(BytesIO(data)) as image:
-            return pytesseract.image_to_string(image)
+        try:
+            with Image.open(BytesIO(data)) as image:
+                return pytesseract.image_to_string(image, timeout=180)
+        except pytesseract.TesseractNotFoundError as exc:
+            raise ValueError('Image OCR requires Tesseract on the worker PATH. Install it or use the Docker deployment.') from exc
     raise ValueError(f'Unsupported file type: {suffix}')
 
 

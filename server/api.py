@@ -1,7 +1,6 @@
 import hashlib
 import json
 import os
-import re
 import secrets
 import time
 from contextlib import asynccontextmanager
@@ -40,7 +39,13 @@ async def security(request: Request, call_next):
     if request.method not in {'GET', 'HEAD', 'OPTIONS'}:
         if request.headers.get('origin') != ORIGIN:
             return Response('Origin rejected', status_code=403)
-        if int(request.headers.get('content-length', '0') or '0') > MAX_UPLOAD:
+        try:
+            length = int(request.headers.get('content-length', '0') or '0')
+        except ValueError:
+            return Response('Invalid content length', status_code=400)
+        if length < 0:
+            return Response('Invalid content length', status_code=400)
+        if length > MAX_UPLOAD:
             return Response('Request too large', status_code=413)
     response = await call_next(request)
     response.headers['X-Content-Type-Options'] = 'nosniff'
@@ -249,10 +254,19 @@ def jobs(identity: str):
         return [store.public_job(row) for row in c.execute('SELECT * FROM jobs WHERE project_id=? ORDER BY created DESC LIMIT 100', (identity,))]
 
 
+@app.get('/api/projects/{identity}/models', dependencies=[Depends(authenticated)])
+def models(identity: str):
+    with store.db() as c:
+        project_exists(c, identity)
+        return [store.public_job(row) for row in c.execute("SELECT * FROM jobs WHERE project_id=? AND kind='train' AND status='succeeded' ORDER BY created DESC", (identity,))]
+
+
 @app.get('/api/jobs/{identity}/metrics', dependencies=[Depends(authenticated)])
 def metrics(identity: str):
     with store.db() as c:
-        return [dict(row) for row in c.execute('SELECT step,loss FROM metrics WHERE job_id=? ORDER BY step', (identity,))]
+        maximum = c.execute('SELECT COALESCE(MAX(step),0) FROM metrics WHERE job_id=?', (identity,)).fetchone()[0]
+        stride = max(1, maximum // 1000)
+        return [dict(row) for row in c.execute('SELECT step,loss FROM metrics WHERE job_id=? AND (step % ? = 0 OR step=1 OR step=?) ORDER BY step', (identity, stride, maximum))]
 
 
 @app.post('/api/jobs/{identity}/cancel', dependencies=[Depends(authenticated)])

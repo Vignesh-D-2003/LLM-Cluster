@@ -8,6 +8,8 @@ from server import store
 def execute(identity):
     with store.db() as c:
         row = c.execute('SELECT * FROM jobs WHERE id=?', (identity,)).fetchone()
+    if not row or row['status'] != 'running' or row['cancel']:
+        return
     config = json.loads(row['config'])
     result = {}
 

@@ -68,6 +68,7 @@ function App() {
   const [projectId, setProjectId] = useState('');
   const [documents, setDocuments] = useState<Document[]>([]);
   const [jobs, setJobs] = useState<Job[]>([]);
+  const [models, setModels] = useState<Job[]>([]);
   const [metrics, setMetrics] = useState<Metric[]>([]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -86,7 +87,6 @@ function App() {
   const fileInput = useRef<HTMLInputElement>(null);
   const authenticated = !!session;
   const project = projects.find(p => p.id === projectId);
-  const models = jobs.filter(j => j.kind === 'train' && j.status === 'succeeded');
   const trainJobs = jobs.filter(j => j.kind === 'train');
   const readyDocuments = documents.filter(d => d.state === 'ready' && d.characters > 0);
   const generation = jobs.find(j => j.id === generationId) || jobs.find(j => j.kind === 'generate');
@@ -112,22 +112,23 @@ function App() {
 
   const refresh = useCallback(async () => {
     if (!projectId) return;
-    const [docs, runs] = await Promise.all([api<Document[]>(`/projects/${projectId}/documents`), api<Job[]>(`/projects/${projectId}/jobs`)]);
-    setDocuments(docs); setJobs(runs);
+    const [docs, runs, exports] = await Promise.all([api<Document[]>(`/projects/${projectId}/documents`), api<Job[]>(`/projects/${projectId}/jobs`), api<Job[]>(`/projects/${projectId}/models`)]);
+    setDocuments(docs); setJobs(runs); setModels(exports);
   }, [projectId]);
 
   useEffect(() => {
     if (!authenticated || !projectId) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
-    setDocuments([]); setJobs([]); setMetrics([]); setSelectedModel(''); setGenerationId('');
+    setDocuments([]); setJobs([]); setModels([]); setMetrics([]); setSelectedModel(''); setGenerationId('');
     const poll = async () => {
       try {
-        const [docs, runs, currentSession] = await Promise.all([
+        const [docs, runs, currentSession, exports] = await Promise.all([
           api<Document[]>(`/projects/${projectId}/documents`), api<Job[]>(`/projects/${projectId}/jobs`), api<Session>('/session'),
+          api<Job[]>(`/projects/${projectId}/models`),
         ]);
         if (cancelled) return;
-        setDocuments(docs); setJobs(runs); setSession(currentSession);
+        setDocuments(docs); setJobs(runs); setSession(currentSession); setModels(exports);
         const latest = runs.find(j => j.kind === 'train');
         if (latest) { const values = await api<Metric[]>(`/jobs/${latest.id}/metrics`); if (!cancelled) setMetrics(values); }
       } catch (e) { if (!cancelled) handleError(e); }
@@ -241,6 +242,7 @@ function App() {
 
       {page === 'Settings' && <div className="settings-grid"><section className="panel"><div className="panel-heading"><h2>Installation</h2><Settings2 size={19} /></div><dl className="settings-list"><div><dt>Access</dt><dd>Single administrator</dd></div><div><dt>Compute worker</dt><dd><Badge state={session.worker_online ? 'ready' : 'offline'} /></dd></div><div><dt>Training method</dt><dd>LoRA with merged export</dd></div><div><dt>Compute selection</dt><dd>CUDA when available, otherwise CPU</dd></div><div><dt>Max upload</dt><dd>20 MB per file</dd></div><div><dt>Max training dataset</dt><dd>2 million characters</dd></div><div><dt>Concurrent compute jobs</dt><dd>1</dd></div></dl></section><section className="panel"><div className="panel-heading"><h2>Available base models</h2><Cpu size={19} /></div><div className="form-content">{session.models.map(model => <div className="configured-model" key={model}><Box size={18} /><span>{model}</span></div>)}<p className="hint">The administrator configures model access in the server environment. The base model’s license applies to trained exports.</p><div className="info-box"><h3>Before you share a model</h3><p>Review your dataset, evaluate on unseen prompts, and verify that the export runs on your intended offline machine. Models may memorize training text.</p></div></div></section></div>}
       </>}
+      {page === 'Settings' && <div className="settings-actions"><button className="secondary" onClick={() => setCreating(true)}><Plus size={16} />New project</button><button className="secondary" onClick={() => void run(async () => { await api('/logout', json('POST')); setSession(null); setProjectId(''); setProjects([]); })}><LogOut size={16} />Sign out</button></div>}
       <footer className="footer"><span>Local Model Studio</span><span>Built for your knowledge. Powered by your compute.</span></footer>
       </main></div>
     {creating && <Modal title="Create a project" close={() => !busy && setCreating(false)}><form onSubmit={e => { e.preventDefault(); void run(async () => { const result = await api<{ id: string }>('/projects', json('POST', { name: projectName })); setProjects(await api<Project[]>('/projects')); setProjectId(result.id); setProjectName(''); setCreating(false); setNotice('Project created. Add your first documents.'); setPage('Dataset'); }); }}><p>Keep a dataset, its training runs, and exported models in one place.</p><label>Project name<input autoFocus required maxLength={80} value={projectName} onChange={e => setProjectName(e.target.value)} placeholder="e.g. Product knowledge" /></label>{error && <p role="alert" className="error-text">{error}</p>}<div className="modal-actions"><button type="button" className="secondary" disabled={busy} onClick={() => setCreating(false)}>Cancel</button><button className="primary" disabled={busy || !projectName.trim()}>Create project <ArrowRight size={16} /></button></div></form></Modal>}
